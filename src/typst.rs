@@ -76,7 +76,7 @@ pub struct CompileOptions {
 }
 
 /// Position of an editable element in the output
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ElementPosition {
     /// Element ID/path
     pub id: String,
@@ -88,10 +88,87 @@ pub struct ElementPosition {
     pub x: f64,
     /// Y coordinate (points)
     pub y: f64,
-    /// Width (points)
-    pub width: f64,
-    /// Height (points)
-    pub height: f64,
+    /// Width (points); `None` for blocks, whose extent depends on layout
+    pub width: Option<f64>,
+    /// Height (points); `None` for blocks
+    pub height: Option<f64>,
+}
+
+/// Typst expression that collects the slot records emitted by the
+/// `editable`/`editable-block` markers of tmpltr-lib.
+const SLOT_QUERY: &str = "query(<tmpltr-slot>).map(it => it.value)";
+
+/// Whether a slot holds an exact data value or AI/human-authored prose.
+/// Mirrors Optimaite's `SlotMeta.slotKind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SlotKind {
+    Data,
+    Authored,
+}
+
+/// The tmpltr-lib marker that emitted a slot record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SlotMarker {
+    Editable,
+    EditableBlock,
+}
+
+/// Machine-readable slot metadata emitted by one editable marker, in document
+/// order. The first eight fields follow Optimaite's `SlotMeta` shape.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SlotRecord {
+    pub field_key: String,
+    pub label: Option<String>,
+    pub slot_kind: SlotKind,
+    pub description: Option<String>,
+    pub style_guide: Option<String>,
+    pub context_sources: Option<Vec<String>>,
+    pub required: bool,
+    pub must_be_exact: bool,
+    pub marker: SlotMarker,
+    /// `type` argument of `editable` (inline fields only)
+    pub value_type: Option<String>,
+    /// `format` argument of `editable-block` (blocks only)
+    pub format: Option<String>,
+    /// Anchor page (1-based)
+    pub page: u32,
+    /// Anchor X coordinate (points)
+    pub x: f64,
+    /// Anchor Y coordinate (points)
+    pub y: f64,
+    /// Measured width of an inline field value (points)
+    pub width: Option<f64>,
+    /// Measured height of an inline field value (points)
+    pub height: Option<f64>,
+}
+
+impl From<&SlotRecord> for ElementPosition {
+    fn from(slot: &SlotRecord) -> Self {
+        let kind = match slot.marker {
+            SlotMarker::Editable => "field",
+            SlotMarker::EditableBlock => "block",
+        };
+        Self {
+            id: slot.field_key.clone(),
+            kind: kind.to_string(),
+            page: slot.page,
+            x: slot.x,
+            y: slot.y,
+            width: slot.width,
+            height: slot.height,
+        }
+    }
+}
+
+/// Parse the JSON array printed by `typst eval SLOT_QUERY`.
+pub fn parse_slot_records(json: &[u8]) -> Result<Vec<SlotRecord>> {
+    serde_json::from_slice(json).map_err(|e| Error::TypstCompilation {
+        message: format!("unexpected <tmpltr-slot> record shape: {e}"),
+        details: Some(String::from_utf8_lossy(json).into_owned()),
+    })
 }
 
 /// Compilation result
@@ -389,101 +466,27 @@ impl TypstCompiler {
         let data = self.prepare_data(content, options.brand_data.as_ref())?;
         let data_json = serde_json::to_string(&data)?;
 
-        // Build command
-        let mut cmd = Command::new(&self.binary);
-        cmd.arg("compile");
-
-        // Format
+        let mut cmd = self.typst_command("compile", &data_json, &options.brand_font_paths);
         cmd.arg("--format");
         cmd.arg(format.typst_format());
-
-        // Pass data as input
-        cmd.arg("--input");
-        cmd.arg(format!("data={}", data_json));
-
-        // Font paths from config
-        for font_path in &self.font_paths {
-            cmd.arg("--font-path");
-            cmd.arg(font_path);
-        }
-
-        // Font paths from brand
-        for font_path in &options.brand_font_paths {
-            cmd.arg("--font-path");
-            cmd.arg(font_path);
-        }
-
-        // Package path for bundled tmpltr Typst library
-        cmd.arg("--package-path");
-        cmd.arg(&self.package_path);
-
-        // Set root to filesystem root so absolute paths in brand data work
-        cmd.arg("--root");
-        cmd.arg("/");
-
-        // Input template (use resolved path if available, otherwise original)
-        let template_path = content
-            .meta
-            .resolved_template
-            .as_deref()
-            .unwrap_or(Path::new(&content.meta.template));
-        cmd.arg(template_path);
-
+        cmd.arg(template_path(content));
         // Output (Typst expects positional output argument)
         cmd.arg(&output_path);
-
-        // Preserve existing package path env if set
-        let package_paths = if let Ok(existing) = env::var("TYPST_PACKAGE_PATH") {
-            let mut paths = env::split_paths(&existing).collect::<Vec<_>>();
-            paths.insert(0, self.package_path.clone());
-            env::join_paths(paths).ok()
-        } else {
-            env::join_paths([self.package_path.clone()]).ok()
-        };
-        if let Some(paths) = package_paths {
-            cmd.env("TYPST_PACKAGE_PATH", paths);
-        }
-
-        // Execute
-        let output = cmd.output().map_err(|e| Error::TypstCompilation {
-            message: format!("failed to execute typst: {}", e),
-            details: None,
-        })?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-
-            // Check if there are any actual errors (not just warnings).
-            // Typst formats diagnostics as multi-line blocks starting with "error:" or "warning:".
-            // We look for the presence of "error:" at the start of a trimmed line to distinguish
-            // real errors from warnings (which may also cause a non-zero exit code).
-            let has_error = stderr.lines().any(|line| {
-                let lt = line.trim().to_lowercase();
-                lt.starts_with("error:") || lt.starts_with("error[")
-            });
-
-            if has_error {
-                let enhanced_message = enhance_error_message(&stderr);
-
-                let summary = stderr
-                    .lines()
-                    .find(|line| {
-                        let lt = line.trim().to_lowercase();
-                        lt.starts_with("error:")
-                    })
-                    .unwrap_or("Typst compilation failed");
-                return Err(Error::TypstCompilation {
-                    message: format!("Typst compilation failed: {}", summary),
-                    details: Some(enhanced_message),
-                });
-            } else if !stderr.trim().is_empty() {
-                // Warnings only -- print them but don't fail
-                eprintln!("{}", stderr);
-            }
-        }
+        run_typst(cmd)?;
 
         // Drop temp file if in check mode (cleans up temp file)
         drop(temp_file);
+
+        let positions = if options.with_positions && !options.check_only {
+            let slots = self.query_slots(
+                content,
+                options.brand_data.as_ref(),
+                &options.brand_font_paths,
+            )?;
+            Some(slots.iter().map(ElementPosition::from).collect())
+        } else {
+            None
+        };
 
         // Build result
         let result = if options.check_only {
@@ -501,11 +504,7 @@ impl TypstCompiler {
                     format: format.typst_format().to_string(),
                     output: Some(options.output.clone()),
                     pages: None,
-                    positions: if options.with_positions {
-                        Some(Vec::new()) // TODO: Extract positions
-                    } else {
-                        None
-                    },
+                    positions,
                 },
                 OutputFormat::Svg => {
                     let pages = self.collect_svg_pages(&options.output)?;
@@ -514,11 +513,7 @@ impl TypstCompiler {
                         format: format.typst_format().to_string(),
                         output: None,
                         pages: Some(pages),
-                        positions: if options.with_positions {
-                            Some(Vec::new()) // TODO: Extract positions
-                        } else {
-                            None
-                        },
+                        positions,
                     }
                 }
                 OutputFormat::Typ => {
@@ -530,6 +525,69 @@ impl TypstCompiler {
         };
 
         Ok(result)
+    }
+
+    /// Query the slot records emitted by the template's editable markers,
+    /// evaluated against the same data and fonts `compile` would use.
+    pub fn query_slots(
+        &self,
+        content: &ContentFile,
+        brand_data: Option<&serde_json::Value>,
+        brand_font_paths: &[PathBuf],
+    ) -> Result<Vec<SlotRecord>> {
+        let data = self.prepare_data(content, brand_data)?;
+        let data_json = serde_json::to_string(&data)?;
+
+        let mut cmd = self.typst_command("eval", &data_json, brand_font_paths);
+        cmd.arg(SLOT_QUERY);
+        cmd.arg("--in");
+        cmd.arg(template_path(content));
+        let stdout = run_typst(cmd)?;
+        parse_slot_records(&stdout)
+    }
+
+    /// Build a typst invocation for `subcommand` with tmpltr's data input,
+    /// font paths, bundled package path and filesystem root.
+    fn typst_command(
+        &self,
+        subcommand: &str,
+        data_json: &str,
+        brand_font_paths: &[PathBuf],
+    ) -> Command {
+        let mut cmd = Command::new(&self.binary);
+        cmd.arg(subcommand);
+
+        // Pass data as input
+        cmd.arg("--input");
+        cmd.arg(format!("data={data_json}"));
+
+        // Font paths from config, then from brand
+        for font_path in self.font_paths.iter().chain(brand_font_paths) {
+            cmd.arg("--font-path");
+            cmd.arg(font_path);
+        }
+
+        // Package path for bundled tmpltr Typst library
+        cmd.arg("--package-path");
+        cmd.arg(&self.package_path);
+
+        // Set root to filesystem root so absolute paths in brand data work
+        cmd.arg("--root");
+        cmd.arg("/");
+
+        // Preserve existing package path env if set
+        let package_paths = if let Ok(existing) = env::var("TYPST_PACKAGE_PATH") {
+            let mut paths = env::split_paths(&existing).collect::<Vec<_>>();
+            paths.insert(0, self.package_path.clone());
+            env::join_paths(paths).ok()
+        } else {
+            env::join_paths([self.package_path.clone()]).ok()
+        };
+        if let Some(paths) = package_paths {
+            cmd.env("TYPST_PACKAGE_PATH", paths);
+        }
+
+        cmd
     }
 
     /// Prepare data structure for Typst
@@ -690,6 +748,49 @@ fn collect_image_paths(data: &serde_json::Value) -> Vec<String> {
     }
 
     paths
+}
+
+/// Template of a content file (resolved path if available, otherwise original).
+fn template_path(content: &ContentFile) -> &Path {
+    content
+        .meta
+        .resolved_template
+        .as_deref()
+        .unwrap_or(Path::new(&content.meta.template))
+}
+
+/// Run a typst command and return its stdout. Fails on real errors;
+/// warning-only diagnostics are printed to stderr.
+fn run_typst(mut cmd: Command) -> Result<Vec<u8>> {
+    let output = cmd.output().map_err(|e| Error::TypstCompilation {
+        message: format!("failed to execute typst: {e}"),
+        details: None,
+    })?;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // Typst formats diagnostics as multi-line blocks starting with "error:" or
+    // "warning:". Warnings may also cause a non-zero exit code, so look for a
+    // real error line before failing.
+    let has_error = stderr.lines().any(|line| {
+        let lt = line.trim().to_lowercase();
+        lt.starts_with("error:") || lt.starts_with("error[")
+    });
+
+    if !output.status.success() && has_error {
+        let summary = stderr
+            .lines()
+            .find(|line| line.trim().to_lowercase().starts_with("error:"))
+            .unwrap_or("Typst compilation failed");
+        return Err(Error::TypstCompilation {
+            message: format!("Typst compilation failed: {summary}"),
+            details: Some(enhance_error_message(&stderr)),
+        });
+    }
+    if !output.status.success() && !stderr.trim().is_empty() {
+        eprintln!("{stderr}");
+    }
+
+    Ok(output.stdout)
 }
 
 fn prepare_tmpltr_package() -> Result<PathBuf> {
@@ -867,5 +968,118 @@ mod tests {
         assert_eq!(extract_page_number("output-1.svg", "output"), Some(1));
         assert_eq!(extract_page_number("output-01.svg", "output"), Some(1));
         assert_eq!(extract_page_number("output_2.svg", "output"), Some(2));
+    }
+
+    #[test]
+    fn test_parse_slot_records() {
+        let json = br#"[{"fieldKey":"invoice.number","label":"Invoice no.","slotKind":"data",
+            "description":null,"styleGuide":null,"contextSources":["invoice"],"required":true,
+            "mustBeExact":true,"marker":"editable","valueType":"text","format":null,
+            "page":1,"x":70.87,"y":120.5,"width":42.0,"height":8.03}]"#;
+        let slots = parse_slot_records(json).unwrap();
+        assert_eq!(
+            slots,
+            vec![SlotRecord {
+                field_key: "invoice.number".into(),
+                label: Some("Invoice no.".into()),
+                slot_kind: SlotKind::Data,
+                description: None,
+                style_guide: None,
+                context_sources: Some(vec!["invoice".into()]),
+                required: true,
+                must_be_exact: true,
+                marker: SlotMarker::Editable,
+                value_type: Some("text".into()),
+                format: None,
+                page: 1,
+                x: 70.87,
+                y: 120.5,
+                width: Some(42.0),
+                height: Some(8.03),
+            }]
+        );
+    }
+
+    #[test]
+    fn test_parse_slot_records_rejects_unknown_shape() {
+        let json = br#"[{"fieldKey":"a","slotKind":"guess"}]"#;
+        assert!(parse_slot_records(json).is_err());
+    }
+
+    /// End-to-end: tmpltr-lib markers emit slot records that `query_slots`
+    /// reads back. Skipped when no typst binary is installed.
+    #[test]
+    fn test_query_slots_end_to_end() {
+        if which_typst().is_err() {
+            eprintln!("skipping: typst not found");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("t.typ"),
+            r#"#import "@local/tmpltr-lib:1.0.0": tmpltr-data, get, editable, editable-block
+#let data = tmpltr-data()
+No. #editable("invoice.number", get(data, "invoice.number"), label: "Invoice no.", must-be-exact: true)
+#editable-block("blocks.note", title: "Note", format: "markdown", style-guide: "Brief.")[Thanks.]
+"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("c.toml"),
+            "[meta]\ntemplate = \"t.typ\"\n\n[invoice]\nnumber = \"MB-1\"\n",
+        )
+        .unwrap();
+        let paths = crate::config::ResolvedPaths {
+            config_file: dir.path().join("config.toml"),
+            templates_dir: dir.path().join("templates"),
+            schemas_dir: dir.path().join("schemas"),
+            brands_dir: dir.path().join("brands"),
+            cache_dir: dir.path().join("cache"),
+            data_dir: dir.path().join("data"),
+        };
+        let compiler = TypstCompiler::from_config(&AppConfig::default(), &paths).unwrap();
+        let content = ContentFile::load(dir.path().join("c.toml")).unwrap();
+
+        let slots = compiler.query_slots(&content, None, &[]).unwrap();
+        let summary: Vec<_> = slots
+            .iter()
+            .map(|s| {
+                (
+                    s.field_key.as_str(),
+                    s.label.as_deref(),
+                    s.slot_kind,
+                    s.must_be_exact,
+                    s.marker,
+                    s.style_guide.as_deref(),
+                    s.page,
+                    s.width.is_some(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    "invoice.number",
+                    Some("Invoice no."),
+                    SlotKind::Data,
+                    true,
+                    SlotMarker::Editable,
+                    None,
+                    1,
+                    true,
+                ),
+                (
+                    "blocks.note",
+                    Some("Note"),
+                    SlotKind::Authored,
+                    false,
+                    SlotMarker::EditableBlock,
+                    Some("Brief."),
+                    1,
+                    false,
+                ),
+            ]
+        );
     }
 }

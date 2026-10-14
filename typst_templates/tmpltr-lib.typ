@@ -108,18 +108,95 @@
 // EDITABLE FIELDS
 // -----------------------------------------------------------------------------
 
-/// Mark an inline field as editable (for future editor integration).
-/// Currently renders the value directly.
-/// Example: editable("workshop.title", "Meeting Title", type: "text")
-#let editable(id, value, type: "text", default: none) = {
+// Every editable marker also emits an invisible slot record:
+//
+//   metadata((fieldKey, label, slotKind, description, styleGuide,
+//             contextSources, required, mustBeExact,     // Optimaite SlotMeta
+//             marker, valueType, format,                   // tmpltr marker info
+//             page, x, y, width, height))<tmpltr-slot>     // anchor in pt
+//
+// The record adds no visible content, so rendering is unchanged. Read the
+// records with `tmpltr slots <content.toml>` (or
+// `typst eval 'query(<tmpltr-slot>).map(it => it.value)' --in <file.typ>`).
+// `x`/`y` is where the marker sits in the layout: the baseline at the start of
+// an inline value, or the top-left corner when the value is a block.
+// `width`/`height` are the measured size of an `editable` value and `none` for
+// `editable-block`, whose size depends on the surrounding layout.
+
+#let _slot-kinds = ("data", "authored")
+
+#let _round-pt(length) = calc.round(length.pt(), digits: 2)
+
+#let _emit-slot(record, measured: none) = context {
+  let pos = here().position()
+  let size = if measured == none { none } else { measure(measured) }
+  [#metadata(record + (
+    page: pos.page,
+    x: _round-pt(pos.x),
+    y: _round-pt(pos.y),
+    width: if size == none { none } else { _round-pt(size.width) },
+    height: if size == none { none } else { _round-pt(size.height) },
+  ))<tmpltr-slot>]
+}
+
+#let _slot-record(id, marker, label, slot-kind, description, style-guide, context-sources, required, must-be-exact) = {
+  assert(
+    slot-kind in _slot-kinds,
+    message: marker + "(\"" + id + "\"): slot-kind must be \"data\" or \"authored\", got " + repr(slot-kind),
+  )
+  (
+    fieldKey: id,
+    label: label,
+    slotKind: slot-kind,
+    description: description,
+    styleGuide: style-guide,
+    contextSources: context-sources,
+    required: required,
+    mustBeExact: must-be-exact,
+    marker: marker,
+  )
+}
+
+/// Mark an inline field as editable and emit its slot record.
+/// Renders the value (or `default` when the value is empty).
+/// Example: editable("invoice.number", g("invoice.number"), label: "Invoice no.", must-be-exact: true)
+#let editable(
+  id,
+  value,
+  type: "text",
+  default: none,
+  label: none,
+  slot-kind: "data",
+  description: none,
+  style-guide: none,
+  context-sources: none,
+  required: false,
+  must-be-exact: false,
+) = {
   let display-value = if value == none or value == "" { default } else { value }
+  let record = _slot-record(id, "editable", label, slot-kind, description, style-guide, context-sources, required, must-be-exact)
+  _emit-slot(record + (valueType: type, format: none), measured: [#display-value])
   display-value
 }
 
-/// Mark a content block as editable (for future editor integration).
-/// Currently renders the body directly.
-/// Example: editable-block("intro", "Introduction", format: "markdown")[Content here]
-#let editable-block(id, title: none, format: "text", body) = {
+/// Mark a content block as editable and emit its slot record.
+/// Blocks default to `slot-kind: "authored"`; `label` defaults to `title`.
+/// Example: editable-block("intro", title: "Introduction", format: "markdown")[Content here]
+#let editable-block(
+  id,
+  title: none,
+  format: "text",
+  label: none,
+  slot-kind: "authored",
+  description: none,
+  style-guide: none,
+  context-sources: none,
+  required: false,
+  must-be-exact: false,
+  body,
+) = {
+  let record = _slot-record(id, "editable-block", if label == none { title } else { label }, slot-kind, description, style-guide, context-sources, required, must-be-exact)
+  _emit-slot(record + (valueType: none, format: format))
   if title != none {
     [*#title*]
     linebreak()

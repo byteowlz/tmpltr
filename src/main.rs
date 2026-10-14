@@ -10,8 +10,8 @@ use log::LevelFilter;
 use tmpltr::cli::commands::{
     handle_add, handle_blocks, handle_brands, handle_compile, handle_config, handle_example,
     handle_fill, handle_get, handle_init, handle_new, handle_new_template, handle_pipe,
-    handle_recent, handle_schema, handle_set, handle_templates, handle_validate, handle_watch,
-    Context,
+    handle_recent, handle_schema, handle_set, handle_slots, handle_templates, handle_validate,
+    handle_watch, Context,
 };
 use tmpltr::cli::{Cli, ColorOption, Command};
 use tmpltr::error::Error;
@@ -42,6 +42,7 @@ fn run() -> Result<(), Error> {
         Command::New(args) => handle_new(&ctx, args),
         Command::Example(args) => handle_example(&ctx, args),
         Command::Compile(args) => handle_compile(&mut ctx, args),
+        Command::Slots(args) => handle_slots(&mut ctx, args),
         Command::Get(args) => handle_get(&mut ctx, args),
         Command::Set(args) => handle_set(&mut ctx, args),
         Command::Blocks(args) => handle_blocks(&mut ctx, args),

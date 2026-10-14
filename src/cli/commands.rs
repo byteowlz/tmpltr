@@ -10,13 +10,13 @@ use crate::config::{load_or_create_config, write_default_config, ResolvedPaths};
 use crate::content::{ContentBuilder, ContentFile};
 use crate::error::{Error, Result};
 use crate::template::{TemplateInfo, TemplateRegistry, TemplateSummary};
-use crate::typst::{CompileOptions, OutputFormat, TypstCompiler};
+use crate::typst::{CompileOptions, OutputFormat, SlotKind, TypstCompiler};
 
 use super::{
     AddCommand, AddFontArgs, AddLogoArgs, AddTemplateArgs, BlocksArgs, BrandsCommand,
     BrandsListArgs, BrandsNewArgs, BrandsShowArgs, BrandsValidateArgs, CommonOpts, CompileArgs,
     ConfigCommand, ExampleArgs, FillArgs, GetArgs, InitArgs, NewArgs, NewTemplateArgs, PipeArgs,
-    RecentArgs, SchemaArgs, SetArgs, TemplatesArgs, ValidateArgs, WatchArgs,
+    RecentArgs, SchemaArgs, SetArgs, SlotsArgs, TemplatesArgs, ValidateArgs, WatchArgs,
 };
 
 /// Runtime context for command execution
@@ -457,6 +457,38 @@ fn toml_value_to_json(value: &toml::Value) -> serde_json::Value {
 /// Load brand data for compilation
 /// If the resolved template path doesn't exist, try to find it by template_id
 /// in the configured templates directory.
+/// Handle slots command
+pub fn handle_slots(ctx: &mut Context, args: SlotsArgs) -> Result<()> {
+    let mut content = ContentFile::load(&args.content)?;
+    if let Some(ref data_str) = args.data {
+        let json_data = parse_json_input(data_str)?;
+        crate::content::apply_json_overrides(&mut content, &json_data)?;
+    }
+    resolve_template_path(&mut content, ctx);
+
+    let compiler = TypstCompiler::from_config(&ctx.config, &ctx.paths)?;
+    let (brand_data, brand_font_paths) = load_brand_for_compile(ctx, args.brand.as_deref())?;
+    let slots = compiler.query_slots(&content, brand_data.as_ref(), &brand_font_paths)?;
+
+    let mut human = format!("{} slot(s) in {}", slots.len(), content.meta.template);
+    for slot in &slots {
+        let kind = match slot.slot_kind {
+            SlotKind::Data => "data",
+            SlotKind::Authored => "authored",
+        };
+        let exact = if slot.must_be_exact { "exact" } else { "-" };
+        human.push_str(&format!(
+            "\n  {:<32} {:<8} {:<5} p{} {}",
+            slot.field_key,
+            kind,
+            exact,
+            slot.page,
+            slot.label.as_deref().unwrap_or("")
+        ));
+    }
+    ctx.output(&slots, &human)
+}
+
 fn resolve_template_path(content: &mut ContentFile, ctx: &Context) {
     // Check if the current resolved path exists
     let needs_resolve = match &content.meta.resolved_template {

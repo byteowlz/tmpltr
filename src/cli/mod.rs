@@ -85,6 +85,9 @@ pub enum Command {
     /// Compile to PDF/SVG/HTML
     Compile(CompileArgs),
 
+    /// List slot metadata emitted by the template's editable markers
+    Slots(SlotsArgs),
+
     /// Get block value(s) by path or title
     Get(GetArgs),
 
@@ -210,6 +213,21 @@ pub struct CompileArgs {
     /// Validate template + content compatibility without generating output
     #[arg(long)]
     pub check: bool,
+
+    /// JSON data to merge into content (file path, '-' for stdin, or inline JSON)
+    #[arg(long, value_name = "JSON")]
+    pub data: Option<String>,
+}
+
+/// Arguments for the slots command
+#[derive(Debug, Clone, Args)]
+pub struct SlotsArgs {
+    /// Content file whose template is queried
+    pub content: PathBuf,
+
+    /// Brand ID or path to use (overrides content file brand)
+    #[arg(long, short = 'b', value_name = "BRAND")]
+    pub brand: Option<String>,
 
     /// JSON data to merge into content (file path, '-' for stdin, or inline JSON)
     #[arg(long, value_name = "JSON")]

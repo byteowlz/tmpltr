@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Slot metadata bridge: `editable` and `editable-block` emit invisible
+  `metadata(...)<tmpltr-slot>` records with Optimaite `SlotMeta`-shaped keys
+  (`fieldKey`, `label`, `slotKind`, `description`, `styleGuide`,
+  `contextSources`, `required`, `mustBeExact`) plus marker info and anchor
+  position. New optional named arguments; rendering of existing templates is
+  unchanged.
+- `tmpltr slots <content.toml>` lists the slot records (human table or
+  `--json`), evaluated with the same data, fonts and packages as `compile`.
+
+### Changed
+
+- `compile --with-positions` now returns real element positions from the slot
+  records instead of an empty list; `width`/`height` are optional (unknown for
+  blocks).
+- `editable` returns content instead of the raw value.
+
 ## [0.3.0] - 2026-02-12
 
 ### Added

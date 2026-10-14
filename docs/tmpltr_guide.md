@@ -290,6 +290,7 @@ tmpltr get <content.toml> blocks.intro       # Get block content
 tmpltr set <content.toml> blocks.intro "New" # Set block content
 tmpltr blocks <content.toml>                 # List all blocks
 tmpltr validate <content.toml>               # Validate content file
+tmpltr slots <content.toml>                  # Slot metadata of editable markers (--json)
 
 # Brand management
 tmpltr brands list
@@ -309,14 +310,54 @@ The `@local/tmpltr-lib:1.0.0` package provides these helpers:
 |----------|-------------|
 | `tmpltr-data()` | Get parsed data from CLI input |
 | `get(data, path, default)` | Safely get nested value by dot-path |
-| `editable(id, value, type, default)` | Mark editable field |
-| `editable-block(id, title, format)[body]` | Mark editable block |
+| `editable(id, value, type, default, ..slot)` | Mark editable field, emit slot record |
+| `editable-block(id, title, format, ..slot)[body]` | Mark editable block, emit slot record |
 | `md(content)` | Render markdown content |
 | `brand-color(data, name, default)` | Get brand color |
 | `brand-logo(data, variant, default)` | Get logo path |
 | `brand-logo-image(data, variant, width, fallback)` | Render logo image |
 | `brand-font(data, usage, default)` | Get font family |
 | `brand-contact(data, field, default)` | Get contact info |
+
+## Slot Metadata
+
+Every `editable`/`editable-block` call emits an invisible
+`metadata(...)<tmpltr-slot>` record, so a template describes its own slots in a
+machine-readable way. Rendering is unchanged (verified pixel-identical on the
+bundled templates). Optional named arguments follow the Optimaite `SlotMeta`
+shape:
+
+| Argument | Record key | Default |
+|----------|-----------|---------|
+| `label` | `label` | `none` (blocks: `title`) |
+| `slot-kind` | `slotKind` | `"data"` (blocks: `"authored"`); must be `data` or `authored` |
+| `description` | `description` | `none` |
+| `style-guide` | `styleGuide` | `none` |
+| `context-sources` | `contextSources` | `none` (array of strings) |
+| `required` | `required` | `false` |
+| `must-be-exact` | `mustBeExact` | `false` |
+
+Each record also carries `marker` (`editable` / `editable-block`), `valueType`
+or `format`, and its anchor `page`, `x`, `y` in pt: the baseline at the start of
+an inline value, or the top-left corner when the value is a block. `width` /
+`height` are the measured size of an `editable` value (`none` for
+`editable-block`).
+
+```typst
+Rechnungsnummer: #editable("rechnung.nummer", get(data, "rechnung.nummer"),
+  label: "Rechnungsnummer", must-be-exact: true, required: true)
+```
+
+```bash
+tmpltr slots invoice.toml           # table: fieldKey, slotKind, exact, page, label
+tmpltr --json slots invoice.toml    # full records, document order
+tmpltr --json compile invoice.toml --with-positions   # positions from the same records
+```
+
+`editable` now returns content (metadata + value) instead of the raw value.
+Using it as markup, inside `text()`/`upper()`, or joined with strings is
+unaffected; comparing its return value or calling string methods on it is not
+supported.
 
 ## Template Data Access Patterns
 
