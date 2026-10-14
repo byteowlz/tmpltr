@@ -28,6 +28,11 @@ binary = ""
 # Additional font paths (in addition to system fonts)
 font_paths = []
 
+# Optional DOCX transport backend. Used only by `tmpltr docx` commands.
+# Discovery: --wordcraft-bin > WORDCRAFT_BIN > this path > wordcraft-cli on PATH.
+# [wordcraft]
+# binary = "~/.cargo/bin/wordcraft-cli"
+
 [output]
 # Default output format: pdf, svg, html
 format = "pdf"

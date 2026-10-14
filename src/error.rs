@@ -102,6 +102,14 @@ pub enum Error {
         output: PathBuf,
     },
 
+    /// Optional Wordcraft transport failure
+    #[error("Wordcraft transport: {message}")]
+    Docx {
+        kind: &'static str,
+        message: String,
+        backend_exit_code: Option<i32>,
+    },
+
     /// Watch error
     #[error("watch error: {0}")]
     Watch(String),
@@ -133,7 +141,8 @@ impl Error {
             | Error::Watch(_)
             | Error::RendererBinaryNotFound { .. }
             | Error::RendererFailed { .. }
-            | Error::RendererNoOutput { .. } => 1,
+            | Error::RendererNoOutput { .. }
+            | Error::Docx { .. } => 1,
             Error::Other(_) => 10,
         }
     }
@@ -161,6 +170,7 @@ impl Error {
             Error::RendererBinaryNotFound { .. } => "renderer_binary_not_found",
             Error::RendererFailed { .. } => "renderer_failed",
             Error::RendererNoOutput { .. } => "renderer_no_output",
+            Error::Docx { kind, .. } => kind,
             Error::Other(_) => "internal_error",
         }
     }

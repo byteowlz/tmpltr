@@ -3,6 +3,7 @@
 //! Defines all commands and their arguments using clap.
 
 pub mod commands;
+pub mod docx;
 
 use std::path::PathBuf;
 
@@ -121,6 +122,16 @@ pub enum Command {
         command: AddCommand,
     },
 
+    /// Transport DOCX through the optional headless Wordcraft backend
+    Docx {
+        /// Wordcraft CLI executable; overrides WORDCRAFT_BIN and [wordcraft].binary
+        #[arg(long, value_name = "PATH", global = true)]
+        wordcraft_bin: Option<PathBuf>,
+
+        #[command(subcommand)]
+        command: DocxCommand,
+    },
+
     /// Manage configuration
     Config {
         #[command(subcommand)]
@@ -144,6 +155,35 @@ pub enum Command {
 
     /// Generate JSON schema for a template
     Schema(SchemaArgs),
+}
+
+/// Native Wordcraft document transport operations (not Typst/TOML conversion).
+#[derive(Debug, Subcommand)]
+pub enum DocxCommand {
+    /// Import DOCX to native Wordcraft document JSON
+    Import(DocxArgs),
+    /// Export native Wordcraft document JSON to DOCX
+    Export(DocxArgs),
+    /// Render DOCX to PDF using Wordcraft
+    Render(DocxArgs),
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct DocxArgs {
+    /// Source document
+    pub input: PathBuf,
+
+    /// Destination document (extension must match the operation)
+    #[arg(short, long, value_name = "PATH")]
+    pub output: PathBuf,
+
+    /// Atomically replace an existing destination
+    #[arg(long)]
+    pub force: bool,
+
+    /// Maximum backend runtime in seconds
+    #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=3600))]
+    pub timeout_secs: u64,
 }
 
 /// Arguments for the init command

@@ -17,18 +17,45 @@ use tmpltr::cli::{Cli, ColorOption, Command};
 use tmpltr::error::Error;
 
 fn main() -> ExitCode {
-    match run() {
+    let args: Vec<_> = std::env::args_os().collect();
+    // Keep clap's usual help/error behavior except machine-readable DOCX failures.
+    let docx_json = args.iter().any(|arg| arg == "docx") && args.iter().any(|arg| arg == "--json");
+    let cli = match Cli::try_parse_from(args) {
+        Ok(cli) => cli,
+        Err(err) if docx_json && err.use_stderr() => {
+            tmpltr::cli::docx::print_error(&Error::Docx {
+                kind: "cli_error",
+                message: err.to_string(),
+                backend_exit_code: None,
+            });
+            return ExitCode::from(1);
+        }
+        Err(err) => err.exit(),
+    };
+    let docx_json = matches!(&cli.command, Command::Docx { .. }) && cli.common.json;
+    match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             let code = err.exit_code();
-            let _ = writeln!(io::stderr(), "error: {}", err);
+            if docx_json {
+                tmpltr::cli::docx::print_error(&err);
+            } else {
+                let _ = writeln!(io::stderr(), "error: {}", err);
+            }
             ExitCode::from(code as u8)
         }
     }
 }
 
-fn run() -> Result<(), Error> {
-    let cli = Cli::parse();
+fn run(cli: Cli) -> Result<(), Error> {
+    // DOCX transport does not need Typst registries/cache or create their directories.
+    if let Command::Docx {
+        command,
+        wordcraft_bin,
+    } = cli.command
+    {
+        return tmpltr::cli::docx::handle_docx(&cli.common, command, wordcraft_bin.as_deref());
+    }
 
     // Initialize logging
     init_logging(&cli)?;
@@ -38,6 +65,7 @@ fn run() -> Result<(), Error> {
 
     // Dispatch command
     match cli.command {
+        Command::Docx { .. } => unreachable!("DOCX was dispatched before creating context"),
         Command::Init(args) => handle_init(&ctx, args),
         Command::New(args) => handle_new(&ctx, args),
         Command::Example(args) => handle_example(&ctx, args),

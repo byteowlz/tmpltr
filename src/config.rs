@@ -24,6 +24,8 @@ pub struct AppConfig {
     pub brand: BrandConfig,
     /// Typst configuration
     pub typst: TypstConfig,
+    /// Optional headless Wordcraft transport backend
+    pub wordcraft: WordcraftConfig,
     /// Output configuration
     pub output: OutputConfig,
     /// Experimental features
@@ -105,6 +107,14 @@ impl Default for TypstConfig {
             font_paths,
         }
     }
+}
+
+/// Wordcraft is only discovered when a docx command is requested.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WordcraftConfig {
+    /// Executable path (empty = WORDCRAFT_BIN or PATH); supports ~ and env expansion
+    pub binary: String,
 }
 
 /// Output configuration
