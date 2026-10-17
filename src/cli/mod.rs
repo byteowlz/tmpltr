@@ -186,6 +186,10 @@ pub struct DocxArgs {
     /// Maximum backend runtime in seconds
     #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=3600))]
     pub timeout_secs: u64,
+
+    /// Show tracked changes as a redline (render and geometry only)
+    #[arg(long)]
+    pub markup: bool,
 }
 
 /// Arguments for the init command

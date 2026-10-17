@@ -53,6 +53,12 @@ pub fn handle_docx(
         DocxCommand::Render(args) => ("render", "docx", "pdf", args),
         DocxCommand::Geometry(args) => ("geometry", "docx", "json", args),
     };
+    if args.markup && !matches!(operation, "render" | "geometry") {
+        return Err(failure(
+            "invalid_option",
+            "--markup applies to render and geometry only",
+        ));
+    }
     let (input, output) = validate_paths(&args, input_ext, output_ext)?;
     if operation == "export" {
         validate_json(&input)?;
@@ -229,24 +235,23 @@ fn convert(
         .tempdir_in(output.parent().unwrap())?;
     let staged = staging.path().join(format!("output.{output_ext}"));
     let mut stderr = tempfile::tempfile_in(staging.path())?;
+    let markup: &[&std::ffi::OsStr] = if args.markup {
+        &["--markup".as_ref()]
+    } else {
+        &[]
+    };
     if operation == "geometry" {
         // The backend prints geometry to stdout; it is staged like any other output.
         let stdout = File::create(&staged)?;
-        run_backend(
-            backend,
-            &["geometry".as_ref(), input.as_os_str()],
-            Some(stdout),
-            args.timeout_secs,
-            &mut stderr,
-        )?;
+        let argv = [&["geometry".as_ref(), input.as_os_str()][..], markup].concat();
+        run_backend(backend, &argv, Some(stdout), args.timeout_secs, &mut stderr)?;
     } else {
-        run_backend(
-            backend,
-            &["convert".as_ref(), input.as_os_str(), staged.as_os_str()],
-            None,
-            args.timeout_secs,
-            &mut stderr,
-        )?;
+        let argv = [
+            &["convert".as_ref(), input.as_os_str(), staged.as_os_str()][..],
+            markup,
+        ]
+        .concat();
+        run_backend(backend, &argv, None, args.timeout_secs, &mut stderr)?;
     }
     let metadata = fs::symlink_metadata(&staged).map_err(|err| {
         failure(

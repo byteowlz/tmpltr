@@ -309,8 +309,8 @@ mod fake {
             &path,
             r#"#!/usr/bin/env bash
 set -eu
-if [[ $# == 2 && $1 == geometry ]]; then printf '%s' '{"pages":[{"page":1,"w":595.3,"h":841.9}],"controls":[],"paragraphs":[]}'; exit 0; fi
-[[ $# == 3 && $1 == convert ]] || exit 91
+if [[ $1 == geometry ]]; then [[ $# == 2 || ($# == 3 && $3 == --markup) ]] || exit 94; printf '%s' "{\"pages\":[{\"page\":1,\"w\":595.3,\"h\":841.9}],\"controls\":[],\"paragraphs\":[],\"markup\":$([[ $# == 3 ]] && echo true || echo false)}"; exit 0; fi
+[[ ($# == 3 || ($# == 4 && $4 == --markup)) && $1 == convert ]] || exit 91
 [[ ! -e $3 ]] || exit 92
 printf 'ran' > "$FAKE_MARKER"
 printf 'ignored backend chatter\n'
@@ -419,7 +419,37 @@ esac
         );
         assert_eq!(
             serde_json::from_slice::<Value>(&fs::read(&geometry).unwrap()).unwrap(),
-            json!({"pages":[{"page":1,"w":595.3,"h":841.9}],"controls":[],"paragraphs":[]})
+            json!({"pages":[{"page":1,"w":595.3,"h":841.9}],"controls":[],"paragraphs":[],"markup":false})
+        );
+        // --markup reaches the backend for geometry, and import/export refuse it.
+        let out = f
+            .cli()
+            .args(["docx", "geometry"])
+            .arg(&f.output)
+            .arg("-o")
+            .arg(&geometry)
+            .args(["--force", "--markup"])
+            .arg("--wordcraft-bin")
+            .arg(&backend)
+            .output()
+            .unwrap();
+        success(
+            &out,
+            "geometry",
+            &f.output,
+            &geometry,
+            &canonical_backend,
+            false,
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(&geometry).unwrap()).unwrap()["markup"],
+            json!(true)
+        );
+        let out = export(&f, &backend).arg("--markup").output().unwrap();
+        assert!(!out.status.success());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&out.stdout).unwrap()["error"]["kind"],
+            json!("invalid_option")
         );
         fs::write(&f.output, "old").unwrap();
         let out = export(&f, &backend).arg("--force").output().unwrap();

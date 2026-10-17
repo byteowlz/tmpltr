@@ -2,7 +2,8 @@
 
 `tmpltr docx` invokes a separately installed headless `wordcraft-cli convert`
 (`wordcraft-cli geometry` for `geometry`: printed page sizes and the page
-rectangles of content controls and paragraphs, from the layout the PDF uses).
+rectangles of content controls, paragraphs and tracked changes, from the layout the
+PDF uses; pass the same `--markup` to both).
 Normal tmpltr/Typst workflows neither discover nor depend on Wordcraft; there is
 no Wordcraft build dependency, GUI launch, or automatic installation.
 
@@ -11,6 +12,9 @@ tmpltr docx import input.docx -o document.json
 tmpltr docx export document.json -o output.docx
 tmpltr docx render input.docx -o output.pdf
 tmpltr docx geometry input.docx -o geometry.json
+# Tracked changes as a redline (and the geometry of that layout)
+tmpltr docx render blackline.docx -o redline.pdf --markup
+tmpltr docx geometry blackline.docx -o redline.json --markup
 
 # Executable override works before or after the operation:
 tmpltr docx --wordcraft-bin /path/to/wordcraft-cli import input.docx -o document.json
