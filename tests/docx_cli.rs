@@ -101,7 +101,7 @@ fn success(
 
 #[test]
 fn parses_transport_commands_and_global_flags() {
-    for operation in ["import", "export", "render"] {
+    for operation in ["import", "export", "render", "geometry"] {
         let cli = Cli::try_parse_from([
             "tmpltr",
             "docx",
@@ -127,9 +127,10 @@ fn parses_transport_commands_and_global_flags() {
             panic!("not docx")
         };
         let args = match command {
-            DocxCommand::Import(args) | DocxCommand::Export(args) | DocxCommand::Render(args) => {
-                args
-            }
+            DocxCommand::Import(args)
+            | DocxCommand::Export(args)
+            | DocxCommand::Render(args)
+            | DocxCommand::Geometry(args) => args,
         };
         assert_eq!(
             (
@@ -308,6 +309,7 @@ mod fake {
             &path,
             r#"#!/usr/bin/env bash
 set -eu
+if [[ $# == 2 && $1 == geometry ]]; then printf '%s' '{"pages":[{"page":1,"w":595.3,"h":841.9}],"controls":[],"paragraphs":[]}'; exit 0; fi
 [[ $# == 3 && $1 == convert ]] || exit 91
 [[ ! -e $3 ]] || exit 92
 printf 'ran' > "$FAKE_MARKER"
@@ -396,6 +398,29 @@ esac
             .unwrap();
         success(&out, "render", &f.output, &pdf, &canonical_backend, false);
         assert_eq!(fs::read(pdf).unwrap(), b"%PDF-synthetic");
+        let geometry = f.dir.path().join("geometry.json");
+        let out = f
+            .cli()
+            .args(["docx", "geometry"])
+            .arg(&f.output)
+            .arg("-o")
+            .arg(&geometry)
+            .arg("--wordcraft-bin")
+            .arg(&backend)
+            .output()
+            .unwrap();
+        success(
+            &out,
+            "geometry",
+            &f.output,
+            &geometry,
+            &canonical_backend,
+            false,
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(&geometry).unwrap()).unwrap(),
+            json!({"pages":[{"page":1,"w":595.3,"h":841.9}],"controls":[],"paragraphs":[]})
+        );
         fs::write(&f.output, "old").unwrap();
         let out = export(&f, &backend).arg("--force").output().unwrap();
         success(

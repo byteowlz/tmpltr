@@ -51,6 +51,7 @@ pub fn handle_docx(
         DocxCommand::Import(args) => ("import", "docx", "json", args),
         DocxCommand::Export(args) => ("export", "json", "docx", args),
         DocxCommand::Render(args) => ("render", "docx", "pdf", args),
+        DocxCommand::Geometry(args) => ("geometry", "docx", "json", args),
     };
     let (input, output) = validate_paths(&args, input_ext, output_ext)?;
     if operation == "export" {
@@ -71,7 +72,7 @@ pub fn handle_docx(
     let backend = discover_backend(wordcraft_bin, &config.wordcraft.binary)?;
 
     if !common.dry_run {
-        convert(&backend, &input, &output, &args, output_ext)?;
+        convert(&backend, operation, &input, &output, &args, output_ext)?;
     }
 
     if common.json {
@@ -217,6 +218,7 @@ fn discover_backend(cli: Option<&Path>, configured: &str) -> Result<PathBuf> {
 
 fn convert(
     backend: &Path,
+    operation: &str,
     input: &Path,
     output: &Path,
     args: &DocxArgs,
@@ -227,7 +229,25 @@ fn convert(
         .tempdir_in(output.parent().unwrap())?;
     let staged = staging.path().join(format!("output.{output_ext}"));
     let mut stderr = tempfile::tempfile_in(staging.path())?;
-    run_backend(backend, input, &staged, args.timeout_secs, &mut stderr)?;
+    if operation == "geometry" {
+        // The backend prints geometry to stdout; it is staged like any other output.
+        let stdout = File::create(&staged)?;
+        run_backend(
+            backend,
+            &["geometry".as_ref(), input.as_os_str()],
+            Some(stdout),
+            args.timeout_secs,
+            &mut stderr,
+        )?;
+    } else {
+        run_backend(
+            backend,
+            &["convert".as_ref(), input.as_os_str(), staged.as_os_str()],
+            None,
+            args.timeout_secs,
+            &mut stderr,
+        )?;
+    }
     let metadata = fs::symlink_metadata(&staged).map_err(|err| {
         failure(
             "backend_output_error",
@@ -267,8 +287,8 @@ fn convert(
 
 fn run_backend(
     backend: &Path,
-    input: &Path,
-    output: &Path,
+    args: &[&std::ffi::OsStr],
+    stdout: Option<File>,
     timeout_secs: u64,
     stderr: &mut File,
 ) -> Result<()> {
@@ -278,11 +298,9 @@ fn run_backend(
         .build()?;
     let status = runtime.block_on(async {
         let mut child = tokio::process::Command::new(backend)
-            .arg("convert")
-            .arg(input)
-            .arg(output)
+            .args(args)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(stdout.map_or_else(Stdio::null, Stdio::from))
             .stderr(stderr.try_clone()?)
             .kill_on_drop(true)
             .spawn()

@@ -166,6 +166,8 @@ pub enum DocxCommand {
     Export(DocxArgs),
     /// Render DOCX to PDF using Wordcraft
     Render(DocxArgs),
+    /// Report printed page sizes and the page rectangles of content controls and paragraphs (JSON)
+    Geometry(DocxArgs),
 }
 
 #[derive(Debug, Clone, Args)]

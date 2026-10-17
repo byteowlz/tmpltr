@@ -1,6 +1,8 @@
 # Optional DOCX transport
 
-`tmpltr docx` invokes a separately installed headless `wordcraft-cli convert`.
+`tmpltr docx` invokes a separately installed headless `wordcraft-cli convert`
+(`wordcraft-cli geometry` for `geometry`: printed page sizes and the page
+rectangles of content controls and paragraphs, from the layout the PDF uses).
 Normal tmpltr/Typst workflows neither discover nor depend on Wordcraft; there is
 no Wordcraft build dependency, GUI launch, or automatic installation.
 
@@ -8,6 +10,7 @@ no Wordcraft build dependency, GUI launch, or automatic installation.
 tmpltr docx import input.docx -o document.json
 tmpltr docx export document.json -o output.docx
 tmpltr docx render input.docx -o output.pdf
+tmpltr docx geometry input.docx -o geometry.json
 
 # Executable override works before or after the operation:
 tmpltr docx --wordcraft-bin /path/to/wordcraft-cli import input.docx -o document.json
