@@ -51,10 +51,10 @@ fn run(cli: Cli) -> Result<(), Error> {
     // DOCX transport does not need Typst registries/cache or create their directories.
     if let Command::Docx {
         command,
-        wordcraft_bin,
+        docx_cli_bin,
     } = cli.command
     {
-        return tmpltr::cli::docx::handle_docx(&cli.common, command, wordcraft_bin.as_deref());
+        return tmpltr::cli::docx::handle_docx(&cli.common, command, docx_cli_bin.as_deref());
     }
 
     // Initialize logging

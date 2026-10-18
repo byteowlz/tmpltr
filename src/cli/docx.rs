@@ -1,4 +1,4 @@
-//! Optional headless native-Wordcraft transport; no Typst/TOML translation.
+//! Optional headless native-docx-cli transport; no Typst/TOML translation.
 
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
@@ -45,7 +45,7 @@ pub fn print_error(error: &Error) {
 pub fn handle_docx(
     common: &CommonOpts,
     command: DocxCommand,
-    wordcraft_bin: Option<&Path>,
+    docx_cli_bin: Option<&Path>,
 ) -> Result<()> {
     let (operation, input_ext, output_ext, args) = match command {
         DocxCommand::Import(args) => ("import", "docx", "json", args),
@@ -75,7 +75,7 @@ pub fn handle_docx(
     } else {
         load_or_create_config(&paths)?
     };
-    let backend = discover_backend(wordcraft_bin, &config.wordcraft.binary)?;
+    let backend = discover_backend(docx_cli_bin, &config.docx_cli.binary)?;
 
     if !common.dry_run {
         convert(&backend, operation, &input, &output, &args, output_ext)?;
@@ -93,7 +93,7 @@ pub fn handle_docx(
                 "dry_run": common.dry_run,
                 "diagnostics": [{
                     "code": "FEATURE_FIDELITY_UNVERIFIED",
-                    "detail": "Native Wordcraft conversion may normalize or omit unsupported DOCX features; this is not a lossless Typst/TOML conversion or a Word-fidelity certification."
+                    "detail": "Native docx-cli conversion may normalize or omit unsupported DOCX features; this is not a lossless Typst/TOML conversion or a Word-fidelity certification."
                 }]
             })
         );
@@ -109,7 +109,7 @@ pub fn handle_docx(
             backend.display()
         );
         eprintln!(
-            "Note: native Wordcraft conversion; unsupported DOCX feature fidelity is unverified."
+            "Note: native docx-cli conversion; unsupported DOCX feature fidelity is unverified."
         );
     }
     Ok(())
@@ -183,7 +183,7 @@ fn validate_paths(
     let name = output
         .file_name()
         .ok_or_else(|| failure("output_error", "output needs a filename"))?;
-    // Keep the source filename/extension: Wordcraft infers format from it, even
+    // Keep the source filename/extension: docx-cli infers format from it, even
     // when it is a symlink to a file with a different name.
     let input = if input.is_absolute() {
         input
@@ -199,7 +199,7 @@ fn validate_json(path: &Path) -> Result<()> {
     if !value.is_object() {
         return Err(failure(
             "invalid_json",
-            "native Wordcraft document JSON must be an object",
+            "native docx-cli document JSON must be an object",
         ));
     }
     // The optional backend, not tmpltr, owns version-specific model validation.
@@ -209,14 +209,14 @@ fn validate_json(path: &Path) -> Result<()> {
 fn discover_backend(cli: Option<&Path>, configured: &str) -> Result<PathBuf> {
     let candidate = cli
         .map(Path::to_path_buf)
-        .or_else(|| std::env::var_os("WORDCRAFT_BIN").map(PathBuf::from))
+        .or_else(|| std::env::var_os("DOCX_CLI_BIN").map(PathBuf::from))
         .or_else(|| (!configured.is_empty()).then(|| PathBuf::from(configured)))
-        .unwrap_or_else(|| PathBuf::from("wordcraft-cli"));
+        .unwrap_or_else(|| PathBuf::from("docx-cli"));
     let candidate = expand_path(&candidate)?;
     let backend = which::which(&candidate).map_err(|_| {
         failure(
             "backend_not_found",
-            format!("Wordcraft executable {} not found or not executable; set --wordcraft-bin, WORDCRAFT_BIN or [wordcraft].binary, or install wordcraft-cli on PATH", candidate.display()),
+            format!("docx-cli executable {} not found or not executable; set --docx-cli-bin, DOCX_CLI_BIN or [docx_cli].binary, or install docx-cli on PATH", candidate.display()),
         )
     })?;
     Ok(fs::canonicalize(backend)?)

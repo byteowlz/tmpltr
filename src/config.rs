@@ -24,8 +24,8 @@ pub struct AppConfig {
     pub brand: BrandConfig,
     /// Typst configuration
     pub typst: TypstConfig,
-    /// Optional headless Wordcraft transport backend
-    pub wordcraft: WordcraftConfig,
+    /// Optional headless docx-cli transport backend
+    pub docx_cli: DocxCliConfig,
     /// Output configuration
     pub output: OutputConfig,
     /// Experimental features
@@ -109,11 +109,11 @@ impl Default for TypstConfig {
     }
 }
 
-/// Wordcraft is only discovered when a docx command is requested.
+/// docx-cli is only discovered when a docx command is requested.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct WordcraftConfig {
-    /// Executable path (empty = WORDCRAFT_BIN or PATH); supports ~ and env expansion
+pub struct DocxCliConfig {
+    /// Executable path (empty = DOCX_CLI_BIN or PATH); supports ~ and env expansion
     pub binary: String,
 }
 

@@ -102,8 +102,8 @@ pub enum Error {
         output: PathBuf,
     },
 
-    /// Optional Wordcraft transport failure
-    #[error("Wordcraft transport: {message}")]
+    /// Optional docx-cli transport failure
+    #[error("docx-cli transport: {message}")]
     Docx {
         kind: &'static str,
         message: String,

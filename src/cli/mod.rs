@@ -122,11 +122,11 @@ pub enum Command {
         command: AddCommand,
     },
 
-    /// Transport DOCX through the optional headless Wordcraft backend
+    /// Transport DOCX through the optional headless docx-cli backend
     Docx {
-        /// Wordcraft CLI executable; overrides WORDCRAFT_BIN and [wordcraft].binary
+        /// docx-cli executable; overrides DOCX_CLI_BIN and [docx_cli].binary
         #[arg(long, value_name = "PATH", global = true)]
-        wordcraft_bin: Option<PathBuf>,
+        docx_cli_bin: Option<PathBuf>,
 
         #[command(subcommand)]
         command: DocxCommand,
@@ -157,14 +157,14 @@ pub enum Command {
     Schema(SchemaArgs),
 }
 
-/// Native Wordcraft document transport operations (not Typst/TOML conversion).
+/// Native docx-cli document transport operations (not Typst/TOML conversion).
 #[derive(Debug, Subcommand)]
 pub enum DocxCommand {
-    /// Import DOCX to native Wordcraft document JSON
+    /// Import DOCX to native docx-cli document JSON
     Import(DocxArgs),
-    /// Export native Wordcraft document JSON to DOCX
+    /// Export native docx-cli document JSON to DOCX
     Export(DocxArgs),
-    /// Render DOCX to PDF using Wordcraft
+    /// Render DOCX to PDF using docx-cli
     Render(DocxArgs),
     /// Report printed page sizes and the page rectangles of content controls and paragraphs (JSON)
     Geometry(DocxArgs),

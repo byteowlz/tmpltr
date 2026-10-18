@@ -1,4 +1,4 @@
-//! CLI-level tests use no Wordcraft installation unless explicitly opted in.
+//! CLI-level tests use no docx-cli installation unless explicitly opted in.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,7 +32,7 @@ impl Fixture {
             .env("XDG_CONFIG_HOME", self.dir.path().join("config"))
             .env("XDG_DATA_HOME", self.dir.path().join("data"))
             .env("XDG_CACHE_HOME", self.dir.path().join("cache"))
-            .env_remove("WORDCRAFT_BIN")
+            .env_remove("DOCX_CLI_BIN")
             .arg("--json");
         cmd
     }
@@ -65,7 +65,7 @@ fn error(output: &Output, kind: &str, message: &str, backend_exit_code: Option<i
             "status": "error",
             "error": {
                 "kind": kind,
-                "message": format!("Wordcraft transport: {message}"),
+                "message": format!("docx-cli transport: {message}"),
                 "exit_code": 1,
                 "backend_exit_code": backend_exit_code
             }
@@ -93,7 +93,7 @@ fn success(
             "input": input, "output": destination, "backend": backend, "dry_run": dry_run,
             "diagnostics": [{
                 "code": "FEATURE_FIDELITY_UNVERIFIED",
-                "detail": "Native Wordcraft conversion may normalize or omit unsupported DOCX features; this is not a lossless Typst/TOML conversion or a Word-fidelity certification."
+                "detail": "Native docx-cli conversion may normalize or omit unsupported DOCX features; this is not a lossless Typst/TOML conversion or a Word-fidelity certification."
             }]
         })
     );
@@ -109,7 +109,7 @@ fn parses_transport_commands_and_global_flags() {
             "input.docx",
             "-o",
             "output.json",
-            "--wordcraft-bin",
+            "--docx-cli-bin",
             "custom-backend",
             "--force",
             "--timeout-secs",
@@ -121,7 +121,7 @@ fn parses_transport_commands_and_global_flags() {
         assert!(cli.common.json && cli.common.dry_run);
         let CliCommand::Docx {
             command,
-            wordcraft_bin,
+            docx_cli_bin,
         } = cli.command
         else {
             panic!("not docx")
@@ -136,7 +136,7 @@ fn parses_transport_commands_and_global_flags() {
             (
                 args.input,
                 args.output,
-                wordcraft_bin,
+                docx_cli_bin,
                 args.force,
                 args.timeout_secs
             ),
@@ -152,7 +152,7 @@ fn parses_transport_commands_and_global_flags() {
     assert!(Cli::try_parse_from([
         "tmpltr",
         "docx",
-        "--wordcraft-bin",
+        "--docx-cli-bin",
         "backend",
         "import",
         "in.docx",
@@ -229,7 +229,7 @@ fn denied_paths_and_invalid_json_never_run_backend() {
     error(
         &invalid,
         "invalid_json",
-        "native Wordcraft document JSON must be an object",
+        "native docx-cli document JSON must be an object",
         None,
     );
     fs::write(&f.input, "{").unwrap();
@@ -247,12 +247,12 @@ fn missing_backend_and_input_and_parse_errors_are_json() {
     let f = Fixture::new();
     let missing = f
         .export()
-        .arg("--wordcraft-bin")
-        .arg("tmpltr-definitely-missing-wordcraft")
+        .arg("--docx-cli-bin")
+        .arg("tmpltr-definitely-missing-docx-cli")
         .arg("--dry-run")
         .output()
         .unwrap();
-    error(&missing, "backend_not_found", "Wordcraft executable tmpltr-definitely-missing-wordcraft not found or not executable; set --wordcraft-bin, WORDCRAFT_BIN or [wordcraft].binary, or install wordcraft-cli on PATH", None);
+    error(&missing, "backend_not_found", "docx-cli executable tmpltr-definitely-missing-docx-cli not found or not executable; set --docx-cli-bin, DOCX_CLI_BIN or [docx_cli].binary, or install docx-cli on PATH", None);
     assert!(!f.output.exists());
     assert!(!f.dir.path().join("config").exists());
 
@@ -289,7 +289,7 @@ fn dry_run_never_creates_config_or_output_or_runs_executable() {
     let dry = f
         .export()
         .arg("--dry-run")
-        .arg("--wordcraft-bin")
+        .arg("--docx-cli-bin")
         .arg(&backend)
         .output()
         .unwrap();
@@ -338,7 +338,7 @@ esac
 
     fn export(f: &Fixture, backend: &Path) -> Command {
         let mut cmd = f.export();
-        cmd.arg("--wordcraft-bin")
+        cmd.arg("--docx-cli-bin")
             .arg(backend)
             .env("FAKE_MARKER", f.dir.path().join("marker"))
             .env("FAKE_DESTINATION", &f.output);
@@ -367,7 +367,7 @@ esac
             .arg(&f.output)
             .arg("-o")
             .arg(&imported)
-            .arg("--wordcraft-bin")
+            .arg("--docx-cli-bin")
             .arg(&backend)
             .env("FAKE_MARKER", f.dir.path().join("marker"))
             .output()
@@ -391,7 +391,7 @@ esac
             .arg(&f.output)
             .arg("-o")
             .arg(&pdf)
-            .arg("--wordcraft-bin")
+            .arg("--docx-cli-bin")
             .arg(&backend)
             .env("FAKE_MARKER", f.dir.path().join("marker"))
             .output()
@@ -405,7 +405,7 @@ esac
             .arg(&f.output)
             .arg("-o")
             .arg(&geometry)
-            .arg("--wordcraft-bin")
+            .arg("--docx-cli-bin")
             .arg(&backend)
             .output()
             .unwrap();
@@ -429,7 +429,7 @@ esac
             .arg("-o")
             .arg(&geometry)
             .args(["--force", "--markup"])
-            .arg("--wordcraft-bin")
+            .arg("--docx-cli-bin")
             .arg(&backend)
             .output()
             .unwrap();
@@ -495,7 +495,7 @@ esac
             let message = result(&failed)["error"]["message"]
                 .as_str()
                 .unwrap()
-                .strip_prefix("Wordcraft transport: ")
+                .strip_prefix("docx-cli transport: ")
                 .unwrap()
                 .to_string();
             error(&failed, "backend_output_error", &message, None);
@@ -536,7 +536,7 @@ esac
             .arg("-o")
             .arg(&imported)
             .arg("--force")
-            .arg("--wordcraft-bin")
+            .arg("--docx-cli-bin")
             .arg(&backend)
             .env("FAKE_MARKER", f.dir.path().join("marker"))
             .env("FAKE_MODE", "bad-json")
@@ -545,7 +545,7 @@ esac
         let message = result(&failed)["error"]["message"]
             .as_str()
             .unwrap()
-            .strip_prefix("Wordcraft transport: ")
+            .strip_prefix("docx-cli transport: ")
             .unwrap()
             .to_string();
         error(&failed, "invalid_json", &message, None);
@@ -558,7 +558,7 @@ esac
         let message = result(&failed)["error"]["message"]
             .as_str()
             .unwrap()
-            .strip_prefix("Wordcraft transport: ")
+            .strip_prefix("docx-cli transport: ")
             .unwrap()
             .to_string();
         error(&failed, "publish_error", &message, None);
@@ -598,9 +598,9 @@ esac
         let config_backend = backend(&f, "configured");
         let env_backend = backend(&f, "environment");
         let cli_backend = backend(&f, "cli");
-        let path_backend = backend(&f, "wordcraft-cli");
+        let path_backend = backend(&f, "docx-cli");
         let config = f.dir.path().join("backend.toml");
-        fs::write(&config, "[wordcraft]\nbinary = '~/configured'\n").unwrap();
+        fs::write(&config, "[docx_cli]\nbinary = '~/configured'\n").unwrap();
         for (explicit, env, config_arg, expected) in [
             (
                 Some(&cli_backend),
@@ -615,10 +615,10 @@ esac
             let mut cmd = f.export();
             cmd.arg("--dry-run").env("PATH", f.dir.path());
             if let Some(path) = explicit {
-                cmd.arg("--wordcraft-bin").arg(path);
+                cmd.arg("--docx-cli-bin").arg(path);
             }
             if let Some(path) = env {
-                cmd.env("WORDCRAFT_BIN", path);
+                cmd.env("DOCX_CLI_BIN", path);
             }
             if let Some(path) = config_arg {
                 cmd.arg("--config").arg(path);
@@ -639,14 +639,14 @@ esac
             .arg("--dry-run")
             .arg("--config")
             .arg(&config)
-            .env("WORDCRAFT_BIN", "missing-override")
+            .env("DOCX_CLI_BIN", "missing-override")
             .output()
             .unwrap();
-        error(&out, "backend_not_found", "Wordcraft executable missing-override not found or not executable; set --wordcraft-bin, WORDCRAFT_BIN or [wordcraft].binary, or install wordcraft-cli on PATH", None);
+        error(&out, "backend_not_found", "docx-cli executable missing-override not found or not executable; set --docx-cli-bin, DOCX_CLI_BIN or [docx_cli].binary, or install docx-cli on PATH", None);
         let normal = f
             .cli()
             .arg("templates")
-            .env("WORDCRAFT_BIN", "missing-override")
+            .env("DOCX_CLI_BIN", "missing-override")
             .output()
             .unwrap();
         assert!(
@@ -657,17 +657,17 @@ esac
     }
 }
 
-/// Opt in with TMPLTR_TEST_WORDCRAFT_BIN; ordinary cargo test never requires Wordcraft.
+/// Opt in with TMPLTR_TEST_DOCX_CLI_BIN; ordinary cargo test never requires docx-cli.
 #[test]
-fn real_synthetic_wordcraft_roundtrip_when_requested() {
-    let Some(backend) = std::env::var_os("TMPLTR_TEST_WORDCRAFT_BIN") else {
+fn real_synthetic_docx_cli_roundtrip_when_requested() {
+    let Some(backend) = std::env::var_os("TMPLTR_TEST_DOCX_CLI_BIN") else {
         return;
     };
     let f = Fixture::new();
     let backend = fs::canonicalize(backend).unwrap();
     let mut export = f.export();
-    export.arg("--wordcraft-bin").arg(&backend);
-    if let Some(home) = std::env::var_os("TMPLTR_TEST_WORDCRAFT_HOME") {
+    export.arg("--docx-cli-bin").arg(&backend);
+    if let Some(home) = std::env::var_os("TMPLTR_TEST_DOCX_CLI_HOME") {
         export.env("HOME", home);
     }
     let out = export.output().unwrap();
@@ -680,9 +680,9 @@ fn real_synthetic_wordcraft_roundtrip_when_requested() {
         .arg(&f.output)
         .arg("-o")
         .arg(&imported)
-        .arg("--wordcraft-bin")
+        .arg("--docx-cli-bin")
         .arg(&backend);
-    if let Some(home) = std::env::var_os("TMPLTR_TEST_WORDCRAFT_HOME") {
+    if let Some(home) = std::env::var_os("TMPLTR_TEST_DOCX_CLI_HOME") {
         import.env("HOME", home);
     }
     let out = import.output().unwrap();
@@ -703,9 +703,9 @@ fn real_synthetic_wordcraft_roundtrip_when_requested() {
         .arg(&f.output)
         .arg("-o")
         .arg(&pdf)
-        .arg("--wordcraft-bin")
+        .arg("--docx-cli-bin")
         .arg(&backend);
-    if let Some(home) = std::env::var_os("TMPLTR_TEST_WORDCRAFT_HOME") {
+    if let Some(home) = std::env::var_os("TMPLTR_TEST_DOCX_CLI_HOME") {
         render.env("HOME", home);
     }
     let out = render.output().unwrap();

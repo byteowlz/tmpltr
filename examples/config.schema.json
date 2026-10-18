@@ -82,16 +82,16 @@
         }
       }
     },
-    "wordcraft": {
+    "docx_cli": {
       "type": "object",
       "description": "Optional headless DOCX transport backend; never required for normal Typst workflows",
       "additionalProperties": false,
       "properties": {
         "binary": {
           "type": "string",
-          "description": "Wordcraft CLI executable path or name. Supports ~ and environment variables. Overridden by --wordcraft-bin then WORDCRAFT_BIN. Empty uses wordcraft-cli on PATH",
+          "description": "docx-cli CLI executable path or name. Supports ~ and environment variables. Overridden by --docx-cli-bin then DOCX_CLI_BIN. Empty uses docx-cli on PATH",
           "default": "",
-          "examples": ["", "~/.cargo/bin/wordcraft-cli", "wordcraft-cli"]
+          "examples": ["", "~/.cargo/bin/docx-cli", "docx-cli"]
         }
       }
     },
