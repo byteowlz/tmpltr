@@ -1368,7 +1368,7 @@ fn open_file(path: &std::path::Path) -> Result<()> {
         std::process::Command::new("open")
             .arg(path)
             .spawn()
-            .map_err(|e| Error::Io(e))?;
+            .map_err(Error::Io)?;
     }
 
     #[cfg(target_os = "linux")]

@@ -544,7 +544,10 @@ struct BrandContactConfig {
     pub phone: Option<String>,
     pub email: Option<String>,
     pub website: Option<String>,
-    #[serde(default)]
+    // Capture any other [contact] keys (street, postal-code, city, legal-form,
+    // fax, people, ...) so they reach templates via brand.contact, as promised
+    // by the JSON injection in cli/commands.rs.
+    #[serde(default, flatten)]
     pub extra: toml::value::Table,
 }
 
@@ -662,6 +665,49 @@ email = "hello@example.com"
         assert!(brand.logos.monochrome.is_some());
         assert_eq!(brand.typography.body.as_ref().unwrap().family, "Inter");
         assert_eq!(brand.typography.body.as_ref().unwrap().files.len(), 1);
+    }
+
+    #[test]
+    fn contact_extras_capture_unknown_keys() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("logo.svg"), "").unwrap();
+
+        let brand_toml = r##"
+id = "byteowlz"
+
+[name]
+de = "byteowlz"
+
+[contact]
+company = "byteowlz"
+legal-form = "UG"
+street = "Zukunftsmeile 2"
+postal-code = "33102"
+city = "Paderborn"
+phone = "+49 5251 123456"
+people = ["Tommy Falkowski"]
+"##;
+        let brand_path = root.join("brand.toml");
+        fs::write(&brand_path, brand_toml).unwrap();
+
+        let brand = Brand::from_file(&brand_path).unwrap();
+        let contact = brand.contact.expect("contact missing");
+        let extras = &contact.extra;
+        assert_eq!(extras.get("legal-form").unwrap().as_str().unwrap(), "UG");
+        assert_eq!(
+            extras.get("street").unwrap().as_str().unwrap(),
+            "Zukunftsmeile 2"
+        );
+        assert_eq!(
+            extras.get("postal-code").unwrap().as_str().unwrap(),
+            "33102"
+        );
+        assert_eq!(extras.get("city").unwrap().as_str().unwrap(), "Paderborn");
+        assert!(extras.get("people").is_some());
+        // known keys must not leak into extras
+        assert!(extras.get("phone").is_none());
+        assert!(extras.get("company").is_none());
     }
 
     #[test]
