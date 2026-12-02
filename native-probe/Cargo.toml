@@ -1,0 +1,16 @@
+[package]
+name = "tmpltr-native-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+rune = { git = "https://github.com/anomalyco/rune", rev = "de2b16de8d165955bd387e67d353198e49957bbf", default-features = false, features = ["embedded-fonts", "accessibility", "metal-backend"] }
+resvg = { version = "0.45", default-features = false }
+tempfile = "3"
+tmpltr = { path = ".." }
+toml_edit = "0.22"
+
+[profile.dev]
+debug = 0
