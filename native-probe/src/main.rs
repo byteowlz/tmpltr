@@ -1,14 +1,27 @@
 mod document;
 #[cfg(test)]
 mod tests;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use document::{compiler, Document};
 use rune::{col, el, row, text, text_input, tok, App, AppSpec, Cx, El, TextEdit};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tmpltr::typst::TypstCompiler;
 
+enum Preview {
+    Loading,
+    Ready(usize),
+    Failed(String),
+}
+
+struct Card {
+    path: PathBuf,
+    preview: Preview,
+}
+
 struct State {
-    compiler: TypstCompiler,
+    compiler: Arc<TypstCompiler>,
+    cards: Vec<Card>,
     docs: Vec<Document>,
     open: Option<usize>,
     slot: Option<String>,
@@ -17,22 +30,46 @@ struct State {
 }
 impl State {
     fn open_library(paths: Vec<PathBuf>) -> Result<Self> {
-        let compiler = compiler()?;
-        let docs = paths
-            .iter()
-            .map(|p| {
-                Document::open(p, &compiler).with_context(|| format!("opening {}", p.display()))
+        let cards = paths
+            .into_iter()
+            .map(|path| Card {
+                path,
+                preview: Preview::Loading,
             })
-            .collect::<Result<_>>()?;
+            .collect();
         Ok(Self {
-            compiler,
-            docs,
+            compiler: Arc::new(compiler()?),
+            cards,
+            docs: Vec::new(),
             open: None,
             slot: None,
             input: TextEdit::new(""),
             status: String::new(),
         })
     }
+    fn finish_preview(&mut self, index: usize, result: Result<Document>) {
+        self.cards[index].preview = match result {
+            Ok(doc) => {
+                self.docs.push(doc);
+                Preview::Ready(self.docs.len() - 1)
+            }
+            Err(err) => Preview::Failed(err.to_string()),
+        };
+    }
+
+    fn choose(&mut self, index: usize) {
+        match &self.cards[index].preview {
+            Preview::Ready(doc) => {
+                self.open = Some(*doc);
+                self.clear_field();
+            }
+            Preview::Failed(reason) => {
+                self.status = format!("{}: {reason}", name(&self.cards[index].path))
+            }
+            Preview::Loading => {}
+        }
+    }
+
     fn select(&mut self, key: String) {
         if self.pending() {
             self.status = "Apply or cancel the current field first.".into();
@@ -105,24 +142,32 @@ fn action(label: &'static str, run: impl Fn(&mut State) + 'static) -> El {
 fn library(s: &State) -> El {
     let t = tok::theme(true);
     let mut cards = row().gap(16.);
-    for (i, d) in s.docs.iter().enumerate() {
-        let (w, h) = d.page.size;
-        let scale = (200. / w).min(260. / h);
+    for (i, card) in s.cards.iter().enumerate() {
+        let (preview, description) = match card.preview {
+            Preview::Ready(id) => {
+                let page = &s.docs[id].page;
+                let (w, h) = page.size;
+                let scale = (200. / w).min(260. / h);
+                (el().size(w * scale, h * scale).pixels(&page.pixels), "Open")
+            }
+            Preview::Loading => (text("Loading…").color(t.text_secondary), "Loading"),
+            Preview::Failed(_) => (
+                text("Preview unavailable").color(t.text_secondary),
+                "Show error",
+            ),
+        };
         cards = cards.child(
             col()
                 .key(format!("doc-{i}"))
                 .role("button")
-                .label(name(&d.path))
-                .focusable(true)
+                .label(format!("{description}: {}", name(&card.path)))
+                .focusable(!matches!(card.preview, Preview::Loading))
                 .padding(10.)
                 .gap(8.)
                 .fill(t.card)
-                .child(el().size(w * scale, h * scale).pixels(&d.page.pixels))
-                .child(text(name(&d.path)).color(t.text))
-                .on_press(move |s: &mut State| {
-                    s.open = Some(i);
-                    s.clear_field()
-                }),
+                .child(col().size(200., 260.).center().child(preview))
+                .child(text(name(&card.path)).color(t.text))
+                .on_press(move |s: &mut State| s.choose(i)),
         );
     }
     col()
@@ -216,19 +261,55 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         })
         .child(text(s.status.clone()).color(t.text))
 }
+// One worker bounds concurrent Typst processes. Publish each result as soon as it
+// arrives, keeping the card order independent of the successful document list.
+fn load_previews(
+    paths: Vec<PathBuf>,
+    compiler: &TypstCompiler,
+    mut publish: impl FnMut(usize, Result<Document>),
+) {
+    for (index, path) in paths.into_iter().enumerate() {
+        publish(index, Document::open(&path, compiler));
+    }
+}
+
+fn start_worker(paths: Vec<PathBuf>, compiler: Arc<TypstCompiler>, handle: rune::AppHandle<State>) {
+    std::thread::spawn(move || {
+        load_previews(paths, &compiler, |i, result| {
+            handle.update(move |s, _| s.finish_preview(i, result));
+        });
+    });
+}
+
 fn main() -> Result<()> {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let paths = std::env::var_os("TMPLTR_PROBE_FILES")
         .map(|v| std::env::split_paths(&v).collect())
         .unwrap_or_else(|| vec![fixtures.join("survey.toml"), fixtures.join("workshop.toml")]);
-    let state = State::open_library(paths)?;
-    App::new(AppSpec::new(
+    let mut state = State::open_library(paths.clone())?;
+    let compiler = state.compiler.clone();
+    let app = App::new(AppSpec::new(
         "tmpltr",
         (830., 610.),
         || unreachable!(),
         view,
-    ))
-    .init(move || state)
-    .run();
+    ));
+    // Rune's offscreen tooling has no native first-frame callback.
+    if rune::is_headless() {
+        load_previews(paths, &compiler, |i, result| {
+            state.finish_preview(i, result)
+        });
+        app.init(move || state).run();
+    } else {
+        let handle = app.handle();
+        let mut jobs = Some((paths, compiler, handle));
+        app.init(move || state)
+            .on_ready(move |_| {
+                if let Some((paths, compiler, handle)) = jobs.take() {
+                    start_worker(paths, compiler, handle);
+                }
+            })
+            .run();
+    }
     Ok(())
 }

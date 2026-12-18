@@ -12,6 +12,60 @@ fn click(rt: &mut Runtime<State>, key: &str) {
     rt.frame(0.);
 }
 
+fn open_station_amid_failures(paths: Vec<PathBuf>) -> Result<Runtime<State>> {
+    let state = State::open_library(paths.clone())?;
+    let compiler = state.compiler.clone();
+    let mut rt = Runtime::new(
+        state,
+        view,
+        (830., 610.),
+        Env {
+            system_dark: true,
+            scale: 2.,
+        },
+    );
+    // The first frame has all the cards before the worker even starts.
+    rt.frame(0.);
+    let locations = |rt: &Runtime<State>| ["doc-0", "doc-1", "doc-2"].map(|k| rt.find(k).unwrap());
+    let initial = locations(&rt);
+    assert!(rt.state.docs.is_empty());
+    click(&mut rt, "doc-1");
+    assert_eq!(rt.state.open, None);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        load_previews(paths, &compiler, |i, result| tx.send((i, result)).unwrap());
+    });
+    let next = |rt: &mut Runtime<State>| -> Result<()> {
+        let (i, result) = rx.recv_timeout(std::time::Duration::from_secs(30))?;
+        rt.state.finish_preview(i, result);
+        rt.frame(0.);
+        Ok(())
+    };
+    next(&mut rt)?;
+    click(&mut rt, "doc-0");
+    assert!(rt.state.status.starts_with("broken.toml:"));
+    assert_eq!(rt.state.open, None);
+    next(&mut rt)?;
+    assert_eq!(rt.state.docs[0].page.size, (350., 465.));
+    assert_eq!(locations(&rt), initial);
+    click(&mut rt, "doc-1");
+    click(&mut rt, "field-note.station");
+    // Delivery of a late failure cannot clear the active editor.
+    next(&mut rt)?;
+    worker.join().unwrap();
+    assert!(matches!(rt.state.cards[2].preview, Preview::Failed(_)));
+    assert_eq!(rt.state.open, Some(0));
+    assert_eq!(
+        rt.state.input.text,
+        "Eastern bank",
+        "slot {:?}; status {}; rect {:?}",
+        rt.state.slot,
+        rt.state.status,
+        rt.presented("field-note.station")
+    );
+    Ok(rt)
+}
+
 #[test]
 fn gallery_to_edited_file_and_pdf() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -23,28 +77,11 @@ fn gallery_to_edited_file_and_pdf() -> Result<()> {
         dir.path().join("field-note.typ"),
         include_str!("../fixtures/field-note.typ"),
     )?;
-    let state = State::open_library(vec![path.clone()])?;
-    assert_eq!(state.docs[0].page.size, (350., 465.));
-    let before = state.docs[0].page.fields.clone();
-    let mut rt = Runtime::new(
-        state,
-        view,
-        (830., 610.),
-        Env {
-            system_dark: true,
-            scale: 2.,
-        },
-    );
-    click(&mut rt, "doc-0");
-    click(&mut rt, "field-note.station");
-    assert_eq!(
-        rt.state.input.text,
-        "Eastern bank",
-        "slot {:?}; status {}; rect {:?}",
-        rt.state.slot,
-        rt.state.status,
-        rt.presented("field-note.station")
-    );
+    let bad = dir.path().join("broken.toml");
+    fs::write(&bad, "[invalid")?;
+    let paths = vec![bad, path.clone(), dir.path().join("missing.toml")];
+    let mut rt = open_station_amid_failures(paths)?;
+    let before = rt.state.docs[0].page.fields.clone();
     click(&mut rt, "input");
     rt.ime(Ime::Commit("Tide".into()));
     rt.frame(0.);
